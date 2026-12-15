@@ -192,6 +192,81 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   font-size: 13px;
 }
 
+/* ── 강사 공지 · Zoom 주소 (카톡 공지처럼 상단 고정) ── */
+.notice-bar {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 9px 10px;
+  border: 1px solid var(--kakao-line);
+  border-radius: var(--radius-sm);
+  background: #FFFBE0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.notice-pin {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.notice-body { flex: 1; min-width: 0; }
+.notice-text {
+  color: var(--kakao-ink);
+  font-weight: 500;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.notice-bar.is-folded .notice-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notice-link {
+  flex: none;
+  align-self: center;
+  padding: 4px 8px;
+  border: 1px solid var(--kakao-line);
+  border-radius: 7px;
+  background: var(--kakao);
+  color: var(--kakao-ink);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.notice-link:hover { text-decoration: none; filter: brightness(0.97); }
+.notice-close {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.field-label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.notice-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+}
+.notice-input:focus { outline: none; border-color: #B6C0CB; }
+
 /* ── 본문: 멤버 패널 + 카톡 채팅창 ───────────────── */
 .club {
   flex: 1;
@@ -277,6 +352,27 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 1px;
+}
+.member-trial {
+  font-size: 10.5px;
+  color: var(--dim);
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.member-trial.is-expired { color: #B4544C; }
+
+/* 강사 공지 말풍선 */
+.msg.is-notice .bubble {
+  background: var(--kakao);
+  border-color: var(--kakao-line);
+  color: var(--kakao-ink);
+  font-weight: 600;
+}
+.bubble-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #1B64DA;
 }
 
 .presence {
@@ -627,6 +723,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .member-name { font-size: 11px; justify-content: center; gap: 3px; }
   .member-name .mbti { display: none; }
   .member-owner, .member-status { display: none; }
+  .member-trial { display: none; }
+  .notice-bar { font-size: 12px; padding: 8px 9px; gap: 6px; }
+  .notice-link { font-size: 11px; padding: 3px 7px; }
   .presence {
     position: absolute;
     top: 33px;

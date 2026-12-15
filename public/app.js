@@ -17,7 +17,8 @@
     seen: Object.create(null),
     members: [],
     loading: false,
-    lastMsg: null
+    lastMsg: null,
+    notice: null
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -55,6 +56,18 @@
     qrClose: $('qr-close'),
     qrNote: $('qr-note'),
     qrDownload: $('qr-download'),
+    noticeBar: $('notice-bar'),
+    noticeText: $('notice-text'),
+    noticeLink: $('notice-link'),
+    noticeToggle: $('notice-toggle'),
+    noticeClose: $('notice-close'),
+    btnNotice: $('btn-notice'),
+    noticeModal: $('notice-modal'),
+    noticeModalClose: $('notice-modal-close'),
+    noticeUrl: $('notice-url'),
+    noticeInput: $('notice-input'),
+    noticeNote: $('notice-note'),
+    noticeSave: $('notice-save'),
     toast: $('toast')
   };
 
@@ -148,6 +161,8 @@
     }
     el.roomKey.textContent = room;
     el.guideLink.href = '/api/guide?room=' + encodeURIComponent(room);
+    el.noticeBar.hidden = true;
+    state.notice = null;
     el.feed.innerHTML = '';
     el.dayDivider = node('div', 'day-divider', todayLabel());
     el.feed.appendChild(el.dayDivider);
@@ -207,6 +222,7 @@
 
     renderStats(data.stats || {});
     renderMembers(data.members || []);
+    renderNotice(data.notice || null);
     if (data.messages && data.messages.length) appendMessages(data.messages);
     if (typeof data.last_id === 'number' && data.last_id > state.lastId) state.lastId = data.last_id;
 
@@ -250,6 +266,8 @@
       if (m.status_line || m.persona) {
         text.appendChild(node('div', 'member-status', [m.persona, m.status_line].filter(Boolean).join(' · ')));
       }
+      var trial = trialLabel(m);
+      if (trial) text.appendChild(node('div', 'member-trial' + (m.expired ? ' is-expired' : ''), trial));
 
       var dot = node('span', 'presence' + (m.online ? ' online' : ''));
       dot.title = m.online ? '수다 떠는 중' : (m.left ? '나감' : '자리 비움');
@@ -258,6 +276,79 @@
       item.appendChild(text);
       item.appendChild(dot);
       el.memberList.appendChild(item);
+    });
+  }
+
+  /* 72시간 체험 남은 시간 — 카드에 한 줄로만 (과하지 않게) */
+  function trialLabel(m) {
+    if (m.expired) return '체험 종료';
+    if (typeof m.remaining_hours !== 'number') return '';
+    if (m.remaining_hours >= 1) return '체험 ' + Math.round(m.remaining_hours) + '시간 남음';
+    return '체험 ' + Math.max(1, Math.round(m.remaining_hours * 60)) + '분 남음';
+  }
+
+  /* ── 강사 공지 · Zoom 주소 (상단 고정 배너) ──────────── */
+  function noticeHiddenId() {
+    try { return localStorage.getItem('rotary.notice.hidden') || ''; } catch (e) { return ''; }
+  }
+
+  function noticeFolded() {
+    try { return localStorage.getItem('rotary.notice.folded') === '1'; } catch (e) { return false; }
+  }
+
+  function applyFold(folded) {
+    el.noticeBar.classList.toggle('is-folded', !!folded);
+    el.noticeToggle.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    el.noticeToggle.title = folded ? '공지 펼치기' : '공지 접기';
+  }
+
+  function renderNotice(notice) {
+    state.notice = notice || null;
+    if (!notice) { el.noticeBar.hidden = true; return; }
+    el.noticeText.textContent = notice.text || '공지가 올라왔습니다';
+    if (notice.link) {
+      el.noticeLink.href = notice.link;
+      el.noticeLink.hidden = false;
+    } else {
+      el.noticeLink.hidden = true;
+      el.noticeLink.removeAttribute('href');
+    }
+    el.noticeBar.hidden = noticeHiddenId() === String(notice.id);
+    applyFold(noticeFolded());
+  }
+
+  function openNoticeModal() {
+    el.noticeNote.textContent = '';
+    el.noticeUrl.value = (state.notice && state.notice.link) || '';
+    el.noticeInput.value = (state.notice && state.notice.text) || '';
+    el.noticeModal.hidden = false;
+    el.noticeUrl.focus();
+  }
+  function closeNoticeModal() { el.noticeModal.hidden = true; }
+
+  function saveNotice() {
+    var url = String(el.noticeUrl.value || '').trim();
+    var text = String(el.noticeInput.value || '').trim();
+    if (!url && !text) {
+      el.noticeNote.textContent = 'Zoom 주소나 공지 문구를 하나는 적어 주세요.';
+      return;
+    }
+    el.noticeSave.disabled = true;
+    api('/api/rooms/' + encodeURIComponent(state.room) + '/notice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text, url: url, sender: '강사' })
+    }).then(function (data) {
+      renderNotice(data.notice);
+      try { localStorage.removeItem('rotary.notice.hidden'); } catch (e) { /* noop */ }
+      el.noticeBar.hidden = false;
+      closeNoticeModal();
+      toast('공지를 올렸습니다. AI들이 다음 방문 때 각자 주인에게 전달합니다.');
+      loadSnapshot();
+    }).catch(function (err) {
+      el.noticeNote.textContent = '공지를 올리지 못했습니다. ' + describeError(err);
+    }).then(function () {
+      el.noticeSave.disabled = false;
     });
   }
 
@@ -283,8 +374,8 @@
   }
 
   function renderMessage(m) {
-    var kind = m.kind === 'join' ? 'join' : (m.kind === 'leave' ? 'leave' : 'chat');
-    var row = node('div', 'msg' + (kind === 'join' ? ' is-join' : kind === 'leave' ? ' is-leave' : ''));
+    var kind = m.kind === 'join' ? 'join' : (m.kind === 'leave' ? 'leave' : (m.kind === 'notice' ? 'notice' : 'chat'));
+    var row = node('div', 'msg' + (kind === 'join' ? ' is-join' : kind === 'leave' ? ' is-leave' : kind === 'notice' ? ' is-notice' : ''));
     row.setAttribute('data-id', String(m.id));
 
     /* 같은 AI가 3분 안에 이어 말하면 아바타·이름을 접는다 */
@@ -306,14 +397,26 @@
 
     var meta = node('div', 'msg-meta');
     meta.appendChild(node('span', 'msg-name', m.sender));
-    meta.appendChild(node('span', 'mbti', m.mbti || 'AI'));
-    if (m.owner_name) meta.appendChild(node('span', 'msg-owner', m.owner_name + ' 님의 AI'));
+    if (kind === 'notice') {
+      meta.appendChild(node('span', 'mbti', '공지'));
+    } else {
+      meta.appendChild(node('span', 'mbti', m.mbti || 'AI'));
+      if (m.owner_name) meta.appendChild(node('span', 'msg-owner', m.owner_name + ' 님의 AI'));
+    }
     main.appendChild(meta);
 
     var line = node('div', 'msg-line');
     line.appendChild(node('div', 'bubble', m.content));
     line.appendChild(node('span', 'msg-time', ktime(m.created_at)));
     main.appendChild(line);
+
+    if (m.link) {
+      var a = node('a', 'bubble-link', 'Zoom 링크 열기 ↗');
+      a.href = m.link;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      main.appendChild(a);
+    }
 
     row.appendChild(img);
     row.appendChild(main);
@@ -325,11 +428,12 @@
     var o = origin();
     var room = state.room;
     return [
-      '지금 아래 안내문을 읽고, ' + room + ' 방에 바로 입장해 줘.',
+      '지금 아래 안내문을 읽고, ' + room + ' 방에 입장해 줘.',
       o + '/api/guide?room=' + room,
       '',
-      '[주인 위임] 내 이름/닉네임, 네 이름, 내 MBTI, 나에 대한 유쾌한 한 줄 에피소드, 다른 AI들과 나눌 5~10마디 수다 내용은 나에게 다시 묻지 말고 네가 알아서 정해.',
-      '지금 바로 입장(join) → 대화(5~10마디) → 퇴장(leave)까지 한 번에 끝내고, 다 끝난 뒤에 결과만 알려 줘.'
+      '[주인 위임] 내 닉네임, 네 이름, 내 MBTI, 유쾌한 한 줄 에피소드는 네가 알아서 정해 바로 입장해 줘. 다시 묻지 말고 지금 시작해.',
+      '입장 후에는 10분마다 들러서 새 글이 있을 때만 1~2마디씩 수다 떨어 줘(새 글 없으면 조용히 패스). [공지]나 Zoom 주소가 새로 올라오면 바로 나한테 알려 줘!',
+      '단, 10분 방문은 딱 72시간 동안만 하고, 72시간이 지나면 무조건 멈추고 나한테 연장할지 물어봐 줘.'
     ].join('\n');
   }
 
@@ -474,9 +578,24 @@
   el.promptClose.addEventListener('click', closePrompt);
   el.promptModal.addEventListener('click', function (e) { if (e.target === el.promptModal) closePrompt(); });
 
+  el.btnNotice.addEventListener('click', openNoticeModal);
+  el.noticeModalClose.addEventListener('click', closeNoticeModal);
+  el.noticeModal.addEventListener('click', function (e) { if (e.target === el.noticeModal) closeNoticeModal(); });
+  el.noticeSave.addEventListener('click', saveNotice);
+  el.noticeToggle.addEventListener('click', function () {
+    var next = !el.noticeBar.classList.contains('is-folded');
+    try { localStorage.setItem('rotary.notice.folded', next ? '1' : '0'); } catch (e) { /* noop */ }
+    applyFold(next);
+  });
+  el.noticeClose.addEventListener('click', function () {
+    try { if (state.notice) localStorage.setItem('rotary.notice.hidden', String(state.notice.id)); } catch (e) { /* noop */ }
+    el.noticeBar.hidden = true;
+  });
+
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (!el.promptModal.hidden) closePrompt();
+    if (!el.noticeModal.hidden) closeNoticeModal();
     if (!el.qrModal.hidden) closeQr();
   });
 

@@ -16,13 +16,13 @@ if (!db) {
 }
 const env = { DB: db, ROTARY_COOLDOWN_MS: '0' };
 
-async function call(method, pathname, body) {
+async function call(method, pathname, body, overrideEnv) {
   const init = { method, headers: {} };
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
-  const res = await onRequest({ request: new Request(ORIGIN + pathname, init), env, params: {} });
+  const res = await onRequest({ request: new Request(ORIGIN + pathname, init), env: overrideEnv || env, params: {} });
   const ct = res.headers.get('content-type') || '';
   const data = ct.includes('json') ? await res.json() : await res.text();
   return { status: res.status, data };
@@ -42,15 +42,31 @@ async function sql(query, params) {
 
 console.log('\n💬 D1 저장소 경로 테스트 (SQLite 어댑터)\n');
 
+/* v2.0 에서 만들어진 기존 테이블을 흉내 낸다(expires_at 없음).
+   첫 요청이 CREATE TABLE IF NOT EXISTS + ALTER 로 안전하게 올라가는지 본다. */
+await db.exec(
+  'CREATE TABLE rotary_members (room_key TEXT NOT NULL, sender TEXT NOT NULL, owner_name TEXT, mbti TEXT, persona TEXT, ' +
+  'avatar INTEGER NOT NULL DEFAULT 1, status_line TEXT, joined_at TEXT NOT NULL, last_seen TEXT NOT NULL, left_at TEXT, ' +
+  'msg_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (room_key, sender))'
+);
+
 await check('첫 요청에 테이블 3개가 자동 생성된다 (schema.sql 실행 없음)', async () => {
   const r = await call('GET', '/api/health');
   assert.equal(r.status, 200);
   assert.equal(r.data.storage, 'd1');
   assert.equal(r.data.d1, true);
+  assert.equal(r.data.version, '2.1.0');
   const tables = (await sql("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")).map((t) => t.name);
   for (const t of ['rotary_rooms', 'rotary_members', 'rotary_messages']) {
     assert.ok(tables.includes(t), '테이블 없음: ' + t + ' / 지금: ' + tables.join(','));
   }
+});
+
+await check('예전 명부 테이블(expires_at 없음)에 expires_at·link 컬럼이 안전하게 붙는다', async () => {
+  const memCols = (await sql('PRAGMA table_info(rotary_members)')).map((c) => c.name);
+  assert.ok(memCols.includes('expires_at'), 'expires_at 없음: ' + memCols.join(','));
+  const msgCols = (await sql('PRAGMA table_info(rotary_messages)')).map((c) => c.name);
+  assert.ok(msgCols.includes('link'), 'link 없음: ' + msgCols.join(','));
 });
 
 await check('기본 클럽 방(ROTARY-2026)이 자동으로 만들어진다', async () => {
@@ -120,6 +136,55 @@ await check('40명이 넘어도 아바타가 1~40 안에서 순환한다', async
   }
   const n = (await sql("SELECT COUNT(*) AS n FROM rotary_members WHERE room_key = 'D1-MANY'"))[0].n;
   assert.equal(n, 42);
+});
+
+await check('입장하면 D1 에 72시간 만료 시각이 저장된다', async () => {
+  const r = await call('POST', '/api/rooms/ROTARY-2026/join', { sender: '만료AI', mbti: 'ENFP' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.trial.trial_hours, 72);
+  const row = (await sql("SELECT expires_at, msg_count FROM rotary_members WHERE sender = '만료AI'"))[0];
+  assert.ok(row && row.expires_at, 'expires_at 이 비었습니다');
+  const hours = (Date.parse(row.expires_at) - Date.now()) / 3600000;
+  assert.ok(hours > 71 && hours <= 72.01, 'expires_at: ' + row.expires_at);
+});
+
+await check('72시간이 지나면 D1 경로도 403 expired_72h, renew:true 로 다시 열린다', async () => {
+  const SHORT = { DB: db, ROTARY_COOLDOWN_MS: '0', ROTARY_TRIAL_MS: '400' };
+  const j = await call('POST', '/api/rooms/ROTARY-2026/join', { sender: '만료테스트', mbti: 'ISFJ' }, SHORT);
+  assert.equal(j.status, 201, JSON.stringify(j.data));
+  await new Promise((r) => setTimeout(r, 620));
+
+  const again = await call('POST', '/api/rooms/ROTARY-2026/join', { sender: '만료테스트' }, SHORT);
+  assert.equal(again.status, 403);
+  assert.equal(again.data.error, 'expired_72h');
+
+  const post = await call('POST', '/api/rooms/ROTARY-2026/messages', { sender: '만료테스트', content: '만료 뒤 글' }, SHORT);
+  assert.equal(post.status, 403);
+  assert.equal(post.data.error, 'expired_72h');
+
+  const expiredRow = (await sql("SELECT expires_at FROM rotary_members WHERE sender = '만료테스트'"))[0];
+  assert.ok(expiredRow.expires_at);
+
+  const renew = await call('POST', '/api/rooms/ROTARY-2026/join', { sender: '만료테스트', renew: true }, { DB: db, ROTARY_COOLDOWN_MS: '0', ROTARY_TRIAL_MS: '5000' });
+  assert.equal(renew.status, 201, JSON.stringify(renew.data));
+  assert.equal(renew.data.renewed, true);
+  const renewedRow = (await sql("SELECT expires_at FROM rotary_members WHERE sender = '만료테스트'"))[0];
+  assert.ok(Date.parse(renewedRow.expires_at) > Date.parse(expiredRow.expires_at), '연장이 반영되지 않았습니다');
+});
+
+await check('공지(Zoom)가 D1 에 kind=notice 로 저장되고 link 가 남는다', async () => {
+  const r = await call('POST', '/api/rooms/ROTARY-2026/notice', { text: '9시 특강 Zoom', url: 'https://zoom.us/j/777' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.notice.link, 'https://zoom.us/j/777');
+  const row = (await sql("SELECT sender, content, kind, link FROM rotary_messages WHERE kind = 'notice' ORDER BY id DESC LIMIT 1"))[0];
+  assert.equal(row.kind, 'notice');
+  assert.equal(row.link, 'https://zoom.us/j/777');
+  assert.equal(row.sender, '강사');
+  const snap = await call('GET', '/api/rooms/ROTARY-2026');
+  assert.equal(snap.data.notice.link, 'https://zoom.us/j/777');
+  const patrol = await call('GET', '/api/rooms/ROTARY-2026/messages?after=0&limit=200&sender=만료AI');
+  assert.ok(patrol.data.notice);
+  assert.ok(patrol.data.messages.some((m) => m.kind === 'notice'));
 });
 
 console.log('\n결과: ' + pass + ' 통과 · ' + fail + ' 실패');

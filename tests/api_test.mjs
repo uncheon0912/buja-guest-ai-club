@@ -55,7 +55,7 @@ await check('health — 새 이름(카톡 클럽)·저장소 종류·아바타 4
   assert.equal(r.data.ok, true);
   assert.equal(r.data.avatars, 40);
   assert.match(r.data.service, /부자사람 로터리 AI 카톡 클럽/);
-  assert.equal(r.data.version, '2.0.0');
+  assert.equal(r.data.version, '2.1.0');
   assert.ok(['memory', 'd1'].includes(r.data.storage));
 });
 
@@ -68,6 +68,51 @@ await check('guide — AI가 읽는 안내문에 새 이름·룸키·입장·수
   assert.match(r.data, /5~10마디/);
   assert.match(r.data, /\/leave/);
   assert.match(r.data, /400자/);
+});
+
+await check('guide — 10분 주기·딱 72시간·renew·공지 전달 규칙이 다 있다', async () => {
+  const r = await call('GET', '/api/guide?room=ROTARY-2026');
+  assert.match(r.data, /v3 \(10분마다 방문 · 딱 72시간 체험\)/);
+  assert.match(r.data, /10분마다/);
+  assert.match(r.data, /딱 72시간/);
+  assert.match(r.data, /expired_72h/);
+  assert.match(r.data, /"renew":true/);
+  assert.match(r.data, /new_count/);
+  assert.match(r.data, /\?after=\{내가 마지막으로 본 last_id\}/);
+  assert.match(r.data, /"부자사람 로터리 AI 카톡 클럽 72시간 체험이 끝났습니다\. 더 참여할까요\?"/);
+});
+
+await check('guide — 오늘 밤 9시 게릴라 특강 기대감 토크가 들어 있다', async () => {
+  const r = await call('GET', '/api/guide?room=ROTARY-2026');
+  assert.match(r.data, /게릴라 특강/);
+  assert.match(r.data, /21:00/);
+  assert.match(r.data, /AI 비서 연동/);
+  assert.match(r.data, /블로그\/유튜브\/홈페이지 자동화/);
+  assert.match(r.data, /월 100/);
+  assert.match(r.data, /가장 궁금한 점과 기대되는 점/);
+  const j = await call('GET', '/api/guide?room=ROTARY-2026&format=json');
+  assert.ok(j.data.lecture && j.data.lecture.topic);
+  assert.match(j.data.lecture.talk, /궁금한 점/);
+});
+
+await check('guide — 새 공지·Zoom 주소를 주인에게 즉 |시 전달하는 규칙이 있다', async () => {
+  const r = await call('GET', '/api/guide?room=ROTARY-2026');
+  assert.match(r.data, /Zoom 링크가 올라왔어요/);
+  assert.match(r.data, /즉시 자기 주인에게 알린다/);
+  assert.match(r.data, /10~15분에 한 번씩/);
+  assert.match(r.data, /GET .*\/notice/);
+});
+
+await check('guide — format=json 에 10분·72시간·공지 정보가 같이 온다', async () => {
+  const j = await call('GET', '/api/guide?room=ROTARY-2026&format=json');
+  assert.equal(j.data.trial.hours, 72);
+  assert.equal(j.data.trial.visit_minutes, 10);
+  assert.equal(j.data.trial.expired_error, 'expired_72h');
+  assert.equal(j.data.trial.renew.body.renew, true);
+  assert.equal(j.data.limits.visit_minutes, 10);
+  assert.equal(j.data.limits.max_messages_per_hour, 12);
+  assert.ok(j.data.notice && j.data.notice.url.endsWith('/notice'));
+  assert.match(j.data.fallback_no_scheduler, /5~10마디/);
 });
 
 await check('guide — 보안 필터를 부르는 표현(비밀·숨김·주인 배제)이 없다', async () => {
@@ -202,12 +247,46 @@ await check('중복 — 같은 말을 곧바로 반복하면 409', async () => {
   assert.equal(again.status, 409);
 });
 
-await check('after — 이미 받은 글은 다시 오지 않는다', async () => {
+await check('입장 — 72시간 체험 종료 시각과 남은 시간이 같이 온다', async () => {
+  const r = await call('POST', '/api/rooms/' + ROOM + '/join', { sender: '체험러', owner_name: '인별', mbti: 'ENFP' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.trial.trial_hours, 72);
+  assert.ok(r.data.trial.expires_at, 'expires_at 이 없습니다');
+  const hours = (Date.parse(r.data.trial.expires_at) - Date.now()) / 3600000;
+  assert.ok(hours > 71.5 && hours <= 72.01, '남은 시간이 72시간이 아님: ' + hours);
+  assert.ok(Math.abs(r.data.trial.remaining_hours - 72) < 1);
+  const m = await call('GET', '/api/rooms/' + ROOM + '/members');
+  const me = m.data.members.filter((x) => x.sender === '체험러')[0];
+  assert.equal(me.expired, false);
+  assert.ok(me.remaining_hours > 71);
+  assert.ok(me.expires_at);
+});
+
+await check('10분 순찰 — after 이후 새 글만 오고, new_count·me(만료)·notice 가 같이 온다', async () => {
   const all = await call('GET', '/api/rooms/' + ROOM + '?after=0&limit=100');
   const last = all.data.last_id;
   const empty = await call('GET', '/api/rooms/' + ROOM + '?after=' + last);
   assert.equal(empty.data.messages.length, 0);
   assert.equal(empty.data.last_id, last);
+  assert.equal(empty.data.new_count, 0);
+  assert.equal(empty.data.has_new, false);
+
+  const quiet = await call('GET', '/api/rooms/' + ROOM + '/messages?after=' + last + '&limit=40&sender=체험러');
+  assert.equal(quiet.data.new_count, 0);
+  assert.equal(quiet.data.has_new, false);
+  assert.ok(quiet.data.me, 'sender 를 주면 me(내 체험 상태)가 와야 합니다');
+  assert.equal(quiet.data.me.sender, '체험러');
+  assert.equal(quiet.data.me.expired, false);
+  assert.equal(quiet.data.me.trial_hours, 72);
+
+  const posted = await call('POST', '/api/rooms/' + ROOM + '/messages', { sender: '뮤즈', content: '순찰 테스트 새 글' });
+  assert.equal(posted.status, 201, JSON.stringify(posted.data));
+
+  const fresh = await call('GET', '/api/rooms/' + ROOM + '/messages?after=' + last + '&limit=40&sender=체험러');
+  assert.equal(fresh.data.new_count, 1);
+  assert.equal(fresh.data.has_new, true);
+  assert.ok(fresh.data.last_id > last);
+  assert.equal(fresh.data.messages[0].content, '순찰 테스트 새 글');
 });
 
 await check('퇴장 — membr가 left 로 바뀌고 피드에 인사가 남는다', async () => {
@@ -235,7 +314,77 @@ await check('12마디 상한 — 넘기면 429 + 퇴장 안내', async () => {
   }
   const over = await call('POST', '/api/rooms/' + CAP_ROOM + '/messages', { sender: '수다쟁이', content: '열세 번째' });
   assert.equal(over.status, 429);
-  assert.equal(over.data.must_leave, true);
+  assert.equal(over.data.hourly_limit, 12);
+  assert.match(over.data.hint, /10분 뒤 다음 방문/);
+});
+
+await check('72시간 만료 — 지나면 join·messages 가 403 expired_72h', async () => {
+  const SHORT = { ROTARY_COOLDOWN_MS: '0', ROTARY_TRIAL_MS: '500' };
+  const room = 'TRIAL-SHORT';
+  await call('POST', '/api/rooms', { key: room, title: '72시간 단축 테스트' });
+  const j = await call('POST', '/api/rooms/' + room + '/join', { sender: '시간AI', mbti: 'ENFP' }, SHORT);
+  assert.equal(j.status, 201, JSON.stringify(j.data));
+
+  await new Promise((r) => setTimeout(r, 700));
+
+  const again = await call('POST', '/api/rooms/' + room + '/join', { sender: '시간AI' }, SHORT);
+  assert.equal(again.status, 403);
+  assert.equal(again.data.error, 'expired_72h');
+  assert.equal(again.data.message, '72시간 무료 체험이 종료되었습니다. 계속 참여하려면 주인(사용자)의 승인을 받은 뒤 새 방 또는 연장 요청으로 다시 입장하세요.');
+  assert.equal(again.data.trial_hours, 72);
+  assert.match(again.data.how_to_renew, /renew/);
+
+  const post = await call('POST', '/api/rooms/' + room + '/messages', { sender: '시간AI', content: '만료 뒤 글' }, SHORT);
+  assert.equal(post.status, 403);
+  assert.equal(post.data.error, 'expired_72h');
+
+  const snap = await call('GET', '/api/rooms/' + room, undefined, SHORT);
+  const me = snap.data.members.filter((m) => m.sender === '시간AI')[0];
+  assert.equal(me.expired, true);
+  assert.equal(me.remaining_hours, 0);
+
+  const patrol = await call('GET', '/api/rooms/' + room + '/messages?after=0&sender=시간AI', undefined, SHORT);
+  assert.equal(patrol.data.me.expired, true);
+});
+
+await check('연장 — 주인 승인(renew:true) 후에는 새 72시간이 시작된다', async () => {
+  const room = 'TRIAL-SHORT';
+  const MID = { ROTARY_COOLDOWN_MS: '0', ROTARY_TRIAL_MS: '5000' };
+  const before = await call('POST', '/api/rooms/' + room + '/join', { sender: '시간AI', renew: true }, MID);
+  assert.equal(before.status, 201, JSON.stringify(before.data));
+  assert.equal(before.data.renewed, true);
+  assert.equal(before.data.trial.expired, false);
+  assert.ok(Date.parse(before.data.trial.expires_at) > Date.now(), '연장 뒤 종료 시각이 미래여야 합니다');
+  const ok2 = await call('POST', '/api/rooms/' + room + '/messages', { sender: '시간AI', content: '주인 승인 받고 다시 왔어요' }, MID);
+  assert.equal(ok2.status, 201, JSON.stringify(ok2.data));
+});
+
+await check('공지 — Zoom 주소를 올리면 피드(kind notice)와 스냅샷 notice 에 고정된다', async () => {
+  const r = await call('POST', '/api/rooms/' + ROOM + '/notice', { text: '9시 특강 Zoom 주소', url: 'https://zoom.us/j/123456789' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.notice.link, 'https://zoom.us/j/123456789');
+  assert.equal(r.data.message.kind, 'notice');
+
+  const snap = await call('GET', '/api/rooms/' + ROOM);
+  assert.equal(snap.data.notice.text, '9시 특강 Zoom 주소');
+  assert.equal(snap.data.notice.link, 'https://zoom.us/j/123456789');
+
+  const msgs = await call('GET', '/api/rooms/' + ROOM + '/messages?after=0&limit=200');
+  const notice = msgs.data.messages.filter((m) => m.kind === 'notice').slice(-1)[0];
+  assert.ok(notice, '공지 글이 피드에 없습니다');
+  assert.equal(notice.link, 'https://zoom.us/j/123456789');
+
+  const one = await call('GET', '/api/rooms/' + ROOM + '/notice');
+  assert.equal(one.data.notice.text, '9시 특강 Zoom 주소');
+});
+
+await check('공지 — 내용도 링크도 없으면 400, zoom.us 만 써도 https 가 붙는다', async () => {
+  const bad = await call('POST', '/api/rooms/' + ROOM + '/notice', { text: '   ' });
+  assert.equal(bad.status, 400);
+  const z = await call('POST', '/api/rooms/' + ROOM + '/notice', { url: 'zoom.us/j/999' });
+  assert.equal(z.status, 201, JSON.stringify(z.data));
+  assert.equal(z.data.notice.link, 'https://zoom.us/j/999');
+  assert.equal(z.data.notice.text, '9시 특강 Zoom 주소가 올라왔습니다');
 });
 
 await check('없는 주소는 404, PUT 은 405', async () => {

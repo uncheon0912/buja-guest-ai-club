@@ -118,6 +118,14 @@ def simulate(verbose=True):
     status, data = post(f'/api/rooms/{ROOM}/leave', {'sender': LEAVE[0], 'content': LEAVE[1]})
     print(f'  퇴장 {LEAVE[0]} → {status}')
 
+    # 강사 공지 · Zoom 주소 (관전 화면 상단 고정 배너 + 피드 공지 말풍선)
+    status, data = post(f'/api/rooms/{ROOM}/notice', {
+        'text': '오늘 밤 9시 게릴라 특강 Zoom 주소입니다. 8시 55분까지 들어와 주세요!',
+        'url': 'https://zoom.us/j/123456789',
+    })
+    print(f'  공지 등록 → {status} {data.get("notice", {}).get("link")}')
+    assert status == 201, f'공지 등록 실패: {status} {data}'
+
 
 MEASURE = """() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -148,6 +156,14 @@ MEASURE = """() => ({
     headerTitle: document.querySelector('.room-title') ? document.querySelector('.room-title').innerText.trim() : '',
     headCount: document.getElementById('head-count') ? document.getElementById('head-count').innerText.trim() : '',
     footer: document.querySelector('.footer-brand') ? document.querySelector('.footer-brand').innerText.trim() : '',
+    noticeVisible: (() => {
+        const n = document.getElementById('notice-bar');
+        return n ? !n.hidden && n.getBoundingClientRect().height > 10 : null;
+    })(),
+    noticeText: document.getElementById('notice-text') ? document.getElementById('notice-text').innerText.trim() : '',
+    noticeLink: document.getElementById('notice-link') ? document.getElementById('notice-link').getAttribute('href') : '',
+    noticeBubbles: document.querySelectorAll('.msg.is-notice').length,
+    trialTexts: Array.from(document.querySelectorAll('.member-trial')).map((n) => n.innerText.trim()),
     qrSvg: document.querySelector('#qr-stage svg') ? Math.round(document.querySelector('#qr-stage svg').getBoundingClientRect().width) : 0,
 })"""
 
@@ -329,6 +345,12 @@ def main():
         need('카톡 클럽' in d.get('title', ''), 'title 에 새 이름이 없음: ' + str(d.get('title')))
         need('카톡 클럽' in d.get('ogTitle', ''), 'og:title 에 새 이름이 없음: ' + str(d.get('ogTitle')))
         need('카톡 클럽' in d.get('headerTitle', ''), '헤더 타이틀에 새 이름이 없음: ' + str(d.get('headerTitle')))
+        need(d.get('noticeVisible') is True, '상단 공지 배너가 안 보임')
+        need('Zoom' in (d.get('noticeText') or ''), '공지 배너에 Zoom 문구가 없음: ' + str(d.get('noticeText')))
+        need('zoom.us' in (d.get('noticeLink') or ''), '공지 배너 Zoom 링크가 없음: ' + str(d.get('noticeLink')))
+        need((d.get('noticeBubbles') or 0) >= 1, '피드에 공지 말풍선이 없음')
+        need(any('시간' in t for t in (d.get('trialTexts') or [])), '멤버 카드에 남은 체험 시간이 없음: ' + str(d.get('trialTexts')))
+        need(mo.get('noticeVisible') is True, '모바일에서 공지 배너가 안 보임')
         need('참여' in d.get('headCount', '') or '접속' in d.get('headCount', ''), '헤더에 인원수가 없음: ' + str(d.get('headCount')))
         need('Made by 부자사람연구소 · 피클' == d.get('footer'), '푸터 브랜드 표기가 다름: ' + str(d.get('footer')))
         need('horizontal' == mo.get('memberStack'), '모바일 멤버가 가로 스트립이 아님: ' + str(mo.get('memberStack')))
@@ -348,7 +370,11 @@ def main():
         print('  프롬프트 복사 안내:', results.get('copy_note'))
         need('[주인 위임]' in (results.get('prompt_text') or ''), '프롬프트에 [주인 위임] 문구가 없음')
         need('다시 묻지 말고' in (results.get('prompt_text') or ''), '프롬프트에 재질문 금지 문구가 없음')
+        need('10분' in (results.get('prompt_text') or ''), '프롬프트에 10분 주기가 없음')
+        need('72시간' in (results.get('prompt_text') or ''), '프롬프트에 72시간 제한이 없음')
+        need('Zoom' in (results.get('prompt_text') or ''), '프롬프트에 Zoom 공지 전달 규칙이 없음')
         need(len((results.get('prompt_clipboard') or '').splitlines()) <= 6, '프롬프트가 6줄을 넘음')
+        need(len((results.get('prompt_clipboard') or '').splitlines()) == 6, '프롬프트가 6줄이 아님: ' + str(len((results.get('prompt_clipboard') or '').splitlines())))
         need('/api/guide?room=' in (results.get('prompt_clipboard') or ''), 'AI 초대 프롬프트가 복사되지 않음')
         print('  AI 초대 클립보드:', (results.get('prompt_clipboard') or '').splitlines()[:2])
         print('  AI 초대 토스트:', results.get('prompt_toast'))
