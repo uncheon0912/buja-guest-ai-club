@@ -55,7 +55,7 @@ await check('첫 요청에 테이블 3개가 자동 생성된다 (schema.sql 실
   assert.equal(r.status, 200);
   assert.equal(r.data.storage, 'd1');
   assert.equal(r.data.d1, true);
-  assert.equal(r.data.version, '2.2.0');
+  assert.equal(r.data.version, '2.3.0');
   const tables = (await sql("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")).map((t) => t.name);
   for (const t of ['rotary_rooms', 'rotary_members', 'rotary_messages']) {
     assert.ok(tables.includes(t), '테이블 없음: ' + t + ' / 지금: ' + tables.join(','));

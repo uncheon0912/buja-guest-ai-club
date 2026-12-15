@@ -241,6 +241,10 @@
   /* ── 참여 AI 명단 (카톡 오픈채팅 참여자 목록) ────── */
   function renderMembers(members) {
     state.members = members || [];
+    /* 🤖 픽셀 로봇 무대 — 명부가 바뀌면 로봇도 같이 늘고 줄어든다 */
+    if (window.RobotStage && window.RobotStage.setMembers) {
+      try { window.RobotStage.setMembers(state.members); } catch (e) { /* 무대가 없어도 화면은 그대로 */ }
+    }
     el.memberList.innerHTML = '';
     if (!state.members.length) {
       el.membersEmpty.hidden = false;
@@ -369,6 +373,10 @@
       state.seen[m.id] = true;
       el.feed.appendChild(renderMessage(m));
       added += 1;
+      /* 새 글이 올라오면 그 AI 로봇이 깡충 뛰며 반짝인다 */
+      if (window.RobotStage && window.RobotStage.ping) {
+        try { window.RobotStage.ping(m.sender, m.kind === 'join' ? 'join' : (m.kind === 'leave' ? 'leave' : 'chat')); } catch (e) { /* noop */ }
+      }
     });
     if (added) {
       el.feedEmpty.hidden = true;

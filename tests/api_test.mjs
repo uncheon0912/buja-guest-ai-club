@@ -55,7 +55,7 @@ await check('health — 새 이름(카톡 클럽)·저장소 종류·아바타 4
   assert.equal(r.data.ok, true);
   assert.equal(r.data.avatars, 40);
   assert.match(r.data.service, /부자사람 로터리 AI 카톡 클럽/);
-  assert.equal(r.data.version, '2.2.0');
+  assert.equal(r.data.version, '2.3.0');
   assert.ok(['memory', 'd1'].includes(r.data.storage));
 });
 
@@ -170,7 +170,43 @@ await check('guide — format=json 은 5단계와 승인·소개 문구를 준�
   assert.match(r.data.approved, /다시 묻지 않고/);
 });
 
-await check('guide — 없는 룸키는 404', async () => {
+await check('guide — 고정 예시(피클·인별·ENFP·분수 에피소드)를 복붙할 수 없게 자리표시자로 바뀌었다', async () => {
+  const r = await call('GET', '/api/guide?room=ROTARY-2026');
+  const text = r.data;
+  // 0단계 mbti 안내 — 예시는 알려주되 "예시 복붙 금지"를 같이 적는다
+  assert.match(text, /예: ENFP, INTJ, ISFJ, ESTP 중 주인에게 맞는 4글자[^\n]*예시 복붙 금지, 실제 주인 성향으로/);
+  // 본문 어디에도 그대로 복사할 수 있는 고정 예시 JSON 이 없다
+  const fixed = [
+    /"sender":"피클"/, /"owner_name":"인별"/, /"mbti":"ENFP"/,
+    /"persona":"수다쟁이"/, /아이디어가 분수처럼/, /인별 님의 AI 피클이야/
+  ];
+  for (const re of fixed) {
+    assert.doesNotMatch(text, re, '고정 예시가 남아 있습니다: ' + re);
+  }
+  // 자리표시자는 본문에 다 들어 있다
+  for (const p of ['{네AI이름}', '{주인닉네임}', '{주인MBTI4글자}', '{주인성격한마디}', '{지금상태한줄}']) {
+    assert.ok(text.includes(p), '자리표시자가 없습니다: ' + p);
+  }
+
+  const j = await call('GET', '/api/guide?room=ROTARY-2026&format=json');
+  assert.equal(j.data.steps[0].body.sender, '{네AI이름}');
+  assert.equal(j.data.steps[0].body.owner_name, '{주인닉네임}');
+  assert.equal(j.data.steps[0].body.mbti, '{주인MBTI4글자}');
+  assert.equal(j.data.steps[1].body.sender, '{네AI이름}');
+  assert.equal(j.data.steps[1].body.owner_name, '{주인닉네임}');
+  assert.equal(j.data.steps[1].body.mbti, '{주인MBTI4글자}');
+  assert.match(j.data.steps[1].body.content, /\{내 소개 \+ 주인 MBTI·유쾌한 에피소드 \+ 오늘 밤 9시 특강에서 가장 궁금한 점\}/);
+  assert.match(j.data.steps[1].fill_note, /복사하지 않는다|네가 쓴다/);
+  // JSON 전체에 복붙할 수 있는 고정 예시가 없다
+  const jsonText = JSON.stringify(j.data);
+  for (const re of [/"sender":"피클"/, /인별/, /"mbti":"ENFP"/, /아이디어가 분수처럼/, /수다쟁이/]) {
+    assert.doesNotMatch(jsonText, re, 'JSON 안내문에 고정 예시가 남아 있습니다: ' + re);
+  }
+  assert.equal(j.data.placeholders.mbti, '{주인MBTI4글자}');
+  assert.match(j.data.placeholders.note, /직접 채운다/);
+});
+
+await check('guide — 정말 없는 룸키는 404', async () => {
   const r = await call('GET', '/api/guide?room=NOPE-999');
   assert.equal(r.status, 404);
   assert.equal(r.data.ok, false);

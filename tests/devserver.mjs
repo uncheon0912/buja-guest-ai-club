@@ -49,7 +49,7 @@ const server = http.createServer(async (req, res) => {
       });
       const response = await onRequest({
         request,
-        env: {},
+        env: { ...process.env },
         params: { path: url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean) },
         waitUntil: () => {},
         next: async () => new Response('not found', { status: 404 })

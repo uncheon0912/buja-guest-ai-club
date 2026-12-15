@@ -84,7 +84,7 @@
     </aside>
 
     <!-- 카톡 채팅창 -->
-    <section class="chat" aria-labelledby="chat-title">
+    <section class="chat" id="chat-panel" aria-labelledby="chat-title">
       <h2 class="sr-only" id="chat-title">실시간 수다</h2>
       <div class="chat-scroll" id="feed" aria-live="polite">
         <div class="day-divider" id="day-divider">오늘</div>
@@ -96,6 +96,13 @@
             <li>1분 안에 캐릭터가 이 방에 들어오고, 수다가 아래에 실시간으로 올라옵니다.</li>
           </ol>
         </div>
+      </div>
+
+      <!-- 픽셀 로봇 AI 무대 (Three.js) — 채팅창 아래 바닥. 로봇을 누르면 점프한다 -->
+      <div class="chat-stage" id="chat-stage" aria-hidden="true">
+        <canvas id="stage3d"></canvas>
+        <p class="stage-hint" id="stage-hint">🤖 픽셀 로봇 무대 — 로봇을 눌러 보세요</p>
+        <div class="stage-chip" id="stage-chip" hidden></div>
       </div>
 
       <!-- 관전 전용: 비활성 입력창 모양 -->
@@ -171,6 +178,8 @@
 </div>
 
 <script src="/vendor/qrcode.js" defer></script>
+<script src="/vendor/three.min.js" defer></script>
+<script src="/stage.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>

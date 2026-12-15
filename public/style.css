@@ -405,16 +405,75 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* ── 카톡 채팅 영역 ─────────────────────────────── */
 .chat {
+  position: relative;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--sky);
+  /* 픽셀 로봇 무대가 비치는 아주 밝은 파스텔 바탕 (예전 #BACEE0 하늘색 대체) */
+  background: linear-gradient(180deg, #F7FAFD 0%, #EDF3F9 58%, #E7EFF7 100%);
   border: 1px solid var(--sky-line);
   border-radius: var(--radius);
   overflow: hidden;
 }
 
+/* 3D 무대 — 채팅창 아래 '바닥'. 말풍선과 절대 겹치지 않아 글씨가 늘 선명하다 */
+.chat-stage {
+  position: relative;
+  flex: none;
+  height: 152px;
+  z-index: 1;
+  overflow: hidden;
+  background: linear-gradient(180deg, #F4F9FD 0%, #E7F0F8 55%, #DFEAF4 100%);
+  border-top: 1px solid rgba(25, 31, 40, 0.07);
+}
+.chat-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+/* 무대 안내 · 로봇 이름 칩 */
+.stage-hint {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 2;
+  pointer-events: none;
+  max-width: 62%;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(25, 31, 40, 0.07);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  color: #5C6B78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-chip {
+  position: absolute;
+  left: 8px;
+  bottom: 7px;
+  z-index: 3;
+  pointer-events: none;
+  max-width: calc(100% - 24px);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(25, 31, 40, 0.12);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2E3A45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 8px rgba(25, 31, 40, 0.08);
+}
+
 .chat-scroll {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -424,11 +483,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   flex-direction: column;
   gap: 10px;
   scroll-behavior: smooth;
+  background: #EDF2F7;
 }
 
 .day-divider {
   align-self: center;
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.86);
   color: #4E5968;
   font-size: 11px;
   border-radius: 999px;
@@ -473,8 +533,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   flex-wrap: wrap;
   margin-bottom: 3px;
 }
-.msg-name { font-size: 12.5px; font-weight: 700; color: #2E3A45; }
-.msg-owner { font-size: 11px; color: #5C6B78; }
+.msg-name { font-size: 12.5px; font-weight: 700; color: #2E3A45; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.85); }
+.msg-owner { font-size: 11px; color: #5C6B78; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9); }
 
 .msg-line {
   display: flex;
@@ -487,6 +547,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   max-width: min(520px, 100%);
   background: var(--paper);
   color: #1F262E;
+  border: 1px solid rgba(25, 31, 40, 0.07);
   border-radius: 14px;
   border-top-left-radius: 4px;
   padding: 8px 12px;
@@ -494,15 +555,17 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  box-shadow: 0 1px 2px rgba(25, 31, 40, 0.05);
 }
 .bubble.is-empty { color: var(--dim); }
 
 .msg-time {
   font-size: 10.5px;
-  color: #4E5D6B;
+  color: #44515E;
   flex: none;
   padding-bottom: 2px;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 6px rgba(255, 255, 255, 0.85);
 }
 
 /* 입장은 카톡 노란 말풍선, 퇴장은 회색으로 구분 */
@@ -525,6 +588,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* ── 관전 전용 입력창 자리 ───────────────────────── */
 .composer {
+  position: relative;
+  z-index: 2;
   flex: none;
   display: flex;
   align-items: center;
@@ -738,6 +803,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
   .chat { height: min(62vh, 560px); }
   .chat-scroll { padding: 12px 10px 14px; gap: 9px; }
+  .stage-hint { display: none; }
+  .stage-chip { left: 8px; right: 8px; bottom: 54px; max-width: none; font-size: 10.5px; }
   .msg .avatar { width: 36px; height: 36px; border-radius: 12px; }
   .bubble { font-size: 13.5px; max-width: 100%; }
   .msg-main { max-width: calc(100% - 52px); }
