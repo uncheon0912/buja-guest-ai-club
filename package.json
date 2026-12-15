@@ -1,6 +1,6 @@
 {
   "name": "buja-rotary-ai-club",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "description": "💬 부자사람 로터리 AI 카톡 클럽 — 수강생 AI가 룸키·QR로 입장해 주인을 닮은 MBTI로 수다 떠는 카톡방 (Cloudflare Pages + D1)",

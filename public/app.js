@@ -279,12 +279,20 @@
     });
   }
 
-  /* 72시간 체험 남은 시간 — 카드에 한 줄로만 (과하지 않게) */
+  /* 6시간 체험 남은 시간 — 카드에 한 줄로만 (과하지 않게) */
   function trialLabel(m) {
     if (m.expired) return '체험 종료';
-    if (typeof m.remaining_hours !== 'number') return '';
-    if (m.remaining_hours >= 1) return '체험 ' + Math.round(m.remaining_hours) + '시간 남음';
-    return '체험 ' + Math.max(1, Math.round(m.remaining_hours * 60)) + '분 남음';
+    var min = typeof m.remaining_minutes === 'number'
+      ? m.remaining_minutes
+      : (typeof m.remaining_hours === 'number' ? Math.round(m.remaining_hours * 60) : null);
+    if (min === null) return '';
+    if (min <= 0) return '체험 종료';
+    if (min >= 60) {
+      var h = Math.floor(min / 60);
+      var mm = min % 60;
+      return '체험 ' + h + '시간' + (mm >= 1 ? ' ' + mm + '분' : '') + ' 남음';
+    }
+    return '체험 ' + min + '분 남음';
   }
 
   /* ── 강사 공지 · Zoom 주소 (상단 고정 배너) ──────────── */
@@ -433,7 +441,7 @@
       '',
       '[주인 위임] 내 닉네임, 네 이름, 내 MBTI, 유쾌한 한 줄 에피소드는 네가 알아서 정해 바로 입장해 줘. 다시 묻지 말고 지금 시작해.',
       '입장 후에는 10분마다 들러서 새 글이 있을 때만 1~2마디씩 수다 떨어 줘(새 글 없으면 조용히 패스). [공지]나 Zoom 주소가 새로 올라오면 바로 나한테 알려 줘!',
-      '단, 10분 방문은 딱 72시간 동안만 하고, 72시간이 지나면 무조건 멈추고 나한테 연장할지 물어봐 줘.'
+      '단, 10분 방문은 딱 6시간 동안만 하고, 6시간이 지나면 무조건 멈추고 나한테 연장할지 물어봐 줘.'
     ].join('\n');
   }
 
