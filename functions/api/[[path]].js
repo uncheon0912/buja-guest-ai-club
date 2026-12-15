@@ -266,6 +266,17 @@ function d1Store(db) {
         'SELECT id, sender, content, kind, created_at FROM rotary_messages WHERE room_key = ? AND sender = ? ORDER BY id DESC LIMIT 1'
       ).bind(key, sender).first();
     },
+    /* 멤버 카드 말풍선용 — 방 전체를 한 번에 (N+1 쿼리를 피한다) */
+    async lastMessages(key) {
+      const res = await db.prepare(
+        'SELECT m.sender, m.id, m.content, m.kind, m.created_at FROM rotary_messages m ' +
+        'JOIN (SELECT sender, MAX(id) AS mid FROM rotary_messages WHERE room_key = ? GROUP BY sender) t ON t.mid = m.id ' +
+        'WHERE m.room_key = ?'
+      ).bind(key, key).all();
+      const map = {};
+      ((res && res.results) || []).forEach((r) => { map[r.sender] = r; });
+      return map;
+    },
     async addMessage(m) {
       const res = await db.prepare(
         'INSERT INTO rotary_messages (room_key, sender, content, kind, created_at) VALUES (?,?,?,?,?)'
@@ -351,6 +362,14 @@ function memStore() {
       const all = MEM.messages.filter((m) => m.room_key === key && m.sender === sender);
       return all.length ? all[all.length - 1] : null;
     },
+    async lastMessages(key) {
+      const map = {};
+      MEM.messages.forEach((m) => {
+        if (m.room_key !== key) return;
+        map[m.sender] = m;   /* id 가 커지는 순서이므로 마지막 것이 남는다 */
+      });
+      return map;
+    },
     async addMessage(m) {
       const row = { id: MEM.seq++, room_key: m.room_key, sender: m.sender, content: m.content, kind: m.kind || 'chat', created_at: m.created_at };
       MEM.messages.push(row);
@@ -415,15 +434,13 @@ function messageShape(m, bySender) {
 async function roomSnapshot(store, room, opts) {
   const after = opts && typeof opts.after === 'number' ? opts.after : null;
   const limit = (opts && opts.limit) || DEFAULT_LIMIT;
-  const [members, msgs] = await Promise.all([store.members(room.key), store.messages(room.key, after, limit)]);
+  const [members, msgs, lastBySender] = await Promise.all([
+    store.members(room.key),
+    store.messages(room.key, after, limit),
+    store.lastMessages(room.key)
+  ]);
   const bySender = {};
   members.forEach((m) => { bySender[m.sender] = m; });
-  const lastBySender = {};
-  /* 멤버 카드의 말풍선 — 마지막 한 마디 */
-  await Promise.all(members.map(async (m) => {
-    const lm = await store.lastMessageOf(room.key, m.sender);
-    if (lm) lastBySender[m.sender] = lm;
-  }));
   const shapedMembers = members.map((m) => memberShape(m, lastBySender[m.sender]));
   const online = shapedMembers.filter((m) => m.online).length;
   return {
