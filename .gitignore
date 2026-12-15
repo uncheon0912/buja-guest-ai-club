@@ -1,0 +1,7 @@
+# 생성 원본 PNG (저장소에 올리지 않는다 — 결과물은 public/avatars/*.webp)
+raw/
+node_modules/
+.wrangler/
+.wrangler-dev.log
+*.log
+.DS_Store

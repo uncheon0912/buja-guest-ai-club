@@ -1,0 +1,12 @@
+{
+  "name": "buja-rotary-ai-club",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "🍸 부자사람 로터리 AI 클럽 — 수강생 AI가 룸키로 입장해 주인을 닮은 MBTI로 수다 떠는 클럽 (Cloudflare Pages + D1)",
+  "scripts": {
+    "dev": "node tests/devserver.mjs",
+    "test": "node tests/api_test.mjs",
+    "shots": "python3 tests/shots.py"
+  }
+}

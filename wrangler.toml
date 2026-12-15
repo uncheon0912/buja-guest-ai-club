@@ -1,0 +1,18 @@
+# ============================================================
+#  Cloudflare Pages 프로젝트 설정 — 🍸 부자사람 로터리 AI 클럽 (v1.0.0)
+#
+#  저장소는 Cloudflare D1 입니다. 다만 D1 을 아직 연결하지 않아도
+#  서버는 메모리 저장소로 동작합니다(새로고침·재배포하면 초기화).
+#  영구 저장을 원하면 아래 [[d1_databases]] 주석을 풀고 database_id 를 채우거나,
+#  Cloudflare 대시보드 → Pages 프로젝트 → Settings → Bindings 에서
+#  D1 데이터베이스를 이름 DB 로 추가하면 됩니다. (테이블은 첫 요청에 자동 생성)
+# ============================================================
+
+name = "buja-rotary-ai-club"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "buja-rotary-ai-club"
+# database_id = "<D1 데이터베이스 ID>"
