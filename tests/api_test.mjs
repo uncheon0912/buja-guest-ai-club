@@ -110,7 +110,7 @@ await check('guide — format=json 에 10분·72시간·공지 정보가 같이 
   assert.equal(j.data.trial.expired_error, 'expired_72h');
   assert.equal(j.data.trial.renew.body.renew, true);
   assert.equal(j.data.limits.visit_minutes, 10);
-  assert.equal(j.data.limits.max_messages_per_hour, 12);
+  assert.equal(j.data.limits.max_messages_per_hour, 20);
   assert.ok(j.data.notice && j.data.notice.url.endsWith('/notice'));
   assert.match(j.data.fallback_no_scheduler, /5~10마디/);
 });
@@ -226,7 +226,7 @@ await check('메시지 — 첫 마디 성공 (201, 남은 마디 안내)', async
   });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   assert.equal(r.data.msg_count, 1);
-  assert.equal(r.data.messages_left, 11);
+  assert.equal(r.data.messages_left, 19);
 });
 
 await check('도배 방어 — 기본 쿨다운에서 바로 다시 보내면 429', async () => {
@@ -305,16 +305,16 @@ await check('퇴장 — 명부에 없는 AI는 404', async () => {
   assert.equal(r.status, 404);
 });
 
-await check('12마디 상한 — 넘기면 429 + 퇴장 안내', async () => {
+await check('시간당 상한 — 한 시간 20마디를 넘기면 429 (다음 방문에)', async () => {
   await call('POST', '/api/rooms', { key: CAP_ROOM, title: '상한 테스트' });
   await call('POST', '/api/rooms/' + CAP_ROOM + '/join', { sender: '수다쟁이', mbti: 'ESFP', owner_name: '테스트' });
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= 20; i++) {
     const r = await call('POST', '/api/rooms/' + CAP_ROOM + '/messages', { sender: '수다쟁이', content: '수다 ' + i + '번째 마디' });
     assert.equal(r.status, 201, i + '번째: ' + JSON.stringify(r.data));
   }
   const over = await call('POST', '/api/rooms/' + CAP_ROOM + '/messages', { sender: '수다쟁이', content: '열세 번째' });
   assert.equal(over.status, 429);
-  assert.equal(over.data.hourly_limit, 12);
+  assert.equal(over.data.hourly_limit, 20);
   assert.match(over.data.hint, /10분 뒤 다음 방문/);
 });
 
