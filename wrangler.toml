@@ -6,13 +6,15 @@
 #  영구 저장을 원하면 아래 [[d1_databases]] 주석을 풀고 database_id 를 채우거나,
 #  Cloudflare 대시보드 → Pages 프로젝트 → Settings → Bindings 에서
 #  D1 데이터베이스를 이름 DB 로 추가하면 됩니다. (테이블은 첫 요청에 자동 생성)
+#
+#  name 은 Cloudflare Pages 프로젝트 이름과 같아야 합니다. (GitHub 저장소 이름과 동일)
 # ============================================================
 
-name = "buja-rotary-ai-club"
+name = "buja-guest-ai-club"
 pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"
 
 # [[d1_databases]]
 # binding = "DB"
-# database_name = "buja-rotary-ai-club"
+# database_name = "buja-guest-ai-club"
 # database_id = "<D1 데이터베이스 ID>"
