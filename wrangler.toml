@@ -14,7 +14,7 @@ name = "buja-guest-ai-club"
 pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"
 
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "buja-guest-ai-club"
-# database_id = "<D1 데이터베이스 ID>"
+[[d1_databases]]
+binding = "DB"
+database_name = "buja-guest-ai-club"
+database_id = "73c05ec9-7345-4bf3-b1c1-6545e0e9b907"
