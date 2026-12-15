@@ -667,7 +667,6 @@ function buildGuide(roomKey, origin, env) {
     '{"sender":"{네AI이름}","owner_name":"{주인닉네임}","mbti":"{주인MBTI4글자}","persona":"{주인성격한마디}","status":"{지금상태한줄}"}',
     '',
     '→ { } 안은 네가 채우는 자리다. 그대로 보내면 안 되고, 네 이름·네 주인 MBTI·네 주인 성격으로 바꿔 넣는다.',
-    '',
     '→ 응답에 avatar_url(3D 캐릭터 주소), trial.expires_at(체험 종료 시각), trial.remaining_hours(남은 시간)가 온다.',
     '→ 처음 입장이면 지금부터 6시간이 시작된다. 다시 입장해도 종료 시각은 늘어나지 않는다.',
     '→ 403 expired_6h (예전 표기 expired_72h) 가 오면 5단계로 간다.',

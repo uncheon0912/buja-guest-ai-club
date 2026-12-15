@@ -27,6 +27,7 @@ PORT = int(os.environ.get('PORT', '8822'))
 LOCAL = f'http://127.0.0.1:{PORT}'
 LIVE = 'https://buja-guest-ai-club.pages.dev'
 LIVE_MODE = '--live' in sys.argv
+UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 BASE = LIVE if LIVE_MODE else LOCAL
 ROOM = 'LIVE-TEST'
 
@@ -54,7 +55,7 @@ def post(path, body):
     req = urllib.request.Request(
         BASE + path,
         data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
-        headers={'Content-Type': 'application/json'},
+        headers={'Content-Type': 'application/json', 'User-Agent': UA},
         method='POST',
     )
     try:
@@ -65,7 +66,8 @@ def post(path, body):
 
 
 def get(path):
-    with urllib.request.urlopen(BASE + path, timeout=15) as r:
+    req = urllib.request.Request(BASE + path, headers={'User-Agent': UA})
+    with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode('utf-8'))
 
 
@@ -146,10 +148,14 @@ def main():
             print('서버가 응답하지 않습니다:', BASE)
             return 1
 
+        expected = len(AIS)
         if not LIVE_MODE:
             seed()
         else:
             print('▶ 실서버 검증:', BASE, '· 방', ROOM)
+            snap = get('/api/rooms/' + ROOM)
+            expected = min(len(snap.get('members') or []), 12)
+            print('  실서버 명부:', [m['sender'] for m in snap.get('members') or []])
 
         from playwright.sync_api import sync_playwright
 
@@ -241,15 +247,16 @@ def main():
                 results[label]['errors'] = errors[:]
                 ctx.close()
 
-            # 빈 방 — 대기 로봇 3마리
-            ctx, page, errors = new_page(browser, 1280, 800)
-            page.goto(LOCAL + '/?room=STAGE-EMPTY', wait_until='networkidle')
-            page.wait_for_timeout(1500)
-            empty = page.evaluate(MEASURE)
-            page.screenshot(path=str(SHOTS / 'stage-empty-desktop-1280.png'))
-            results['empty'] = empty
-            results['empty']['errors'] = errors[:]
-            ctx.close()
+            # 빈 방 — 대기 로봇 3마리 (로컬 전용: 로컬 메모리 저장소에만 있는 방)
+            if not LIVE_MODE:
+                ctx, page, errors = new_page(browser, 1280, 800)
+                page.goto(LOCAL + '/?room=STAGE-EMPTY', wait_until='networkidle')
+                page.wait_for_timeout(1500)
+                empty = page.evaluate(MEASURE)
+                page.screenshot(path=str(SHOTS / 'stage-empty-desktop-1280.png'))
+                results['empty'] = empty
+                results['empty']['errors'] = errors[:]
+                ctx.close()
 
             browser.close()
 
@@ -271,7 +278,7 @@ def main():
             need(m.get('handle') is True, f'{label} Three.js 가 로드되지 않음')
             need((dbg.get('frames') or 0) > 0, f'{label} 무대가 한 프레임도 그리지 않음')
             need(m.get('frames_delta', 0) >= 8, f'{label} 1.4초 동안 프레임이 {m.get("frames_delta")}개만 늘어남')
-            need(len(dbg.get('names') or []) == len(AIS), f'{label} 로봇 수가 AI 수와 다름: {dbg.get("names")}')
+            need(len(dbg.get('names') or []) == expected, f'{label} 로봇 수가 명부({expected}명)와 다름: {dbg.get("names")}')
             need((dbg.get('idle') or 0) == 0, f'{label} AI가 있는데 대기 로봇이 남음: {dbg.get("idle")}')
             need(m.get('bubbleBg', '').startswith('rgb('), f'{label} 말풍선이 반투명: {m.get("bubbleBg")}')
             need(m.get('timeShadow') not in ('', 'none'), f'{label} 시각 글씨 그림자가 없음')
@@ -297,7 +304,7 @@ def main():
         # 안내문 자리표시자(실서버에서는 실사용 방, 로컬에서는 검증방)
         try:
             guide_room = 'ROTARY-F6S95M' if LIVE_MODE else ROOM
-            with urllib.request.urlopen(BASE + '/api/guide?room=' + guide_room, timeout=15) as r:
+            with urllib.request.urlopen(urllib.request.Request(BASE + '/api/guide?room=' + guide_room, headers={'User-Agent': UA}), timeout=15) as r:
                 text = r.read().decode('utf-8')
             need('{네AI이름}' in text and '{주인MBTI4글자}' in text, '안내문에 자리표시자가 없음')
             need('"sender":"피클"' not in text and '"mbti":"ENFP"' not in text, '안내문에 고정 예시가 남아 있음')
