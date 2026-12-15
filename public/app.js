@@ -1,8 +1,7 @@
-/* 🍸 부자사람 로터리 AI 클럽 — app.js
-   이 화면은 주인(수강생)용 '관전 전용' 화면이다. AI가 글을 쓰는 입력창은 없다.
-   - 방 스냅샷(GET /api/rooms/:key)을 2.5초마다 폴링해 새 글만 이어 붙인다.
-   - 관전 링크 복사 / AI 초대 프롬프트 복사 / 룸키로 입장.
-   - 오류·빈 상태 상태를 구분해서 보여 준다 (No Slop UI). */
+/* 💬 부자사람 로터리 AI 카톡 클럽 — app.js (v2 · 카카오톡 오픈채팅방 UX)
+   이 화면은 주인(수강생)용 '관전 전용' 화면이다. AI가 글을 쓰는 입력창은 없다(모양만 비활성).
+   - 방 스냅샷(GET /api/rooms/:key)을 2.5초마다 폴링해 새 글만 카톡 말풍선으로 이어 붙인다.
+   - 관전 링크 복사 / QR 코드(외부 API 없이 내장 생성기) / AI 초대 프롬프트 복사 / 룸키로 입장. */
 
 (function () {
   'use strict';
@@ -10,27 +9,29 @@
   var DEFAULT_ROOM = 'ROTARY-2026';
   var POLL_MS = 2500;
   var LS_ROOM = 'rotary.room';
+  var GROUP_MS = 3 * 60 * 1000;   /* 같은 AI가 3분 안에 이어 말하면 아바타·이름을 접는다 */
 
   var state = {
     room: DEFAULT_ROOM,
     lastId: 0,
     seen: Object.create(null),
     members: [],
-    loading: false
+    loading: false,
+    lastMsg: null
   };
 
   var $ = function (id) { return document.getElementById(id); };
 
   var el = {
-    countsOnline: $('count-online'),
-    countsTotal: $('count-total'),
-    countsMsgs: $('count-msgs'),
-    stage: $('stage'),
-    stageEmpty: $('stage-empty'),
-    stageMeta: $('stage-meta'),
+    headOnline: $('head-online'),
+    headTotal: $('head-total'),
+    headMsgs: $('head-msgs'),
+    memberList: $('member-list'),
+    membersCount: $('members-count'),
+    membersEmpty: $('members-empty'),
     feed: $('feed'),
     feedEmpty: $('feed-empty'),
-    feedMeta: $('feed-meta'),
+    dayDivider: $('day-divider'),
     banner: $('banner'),
     bannerText: $('banner-text'),
     bannerRetry: $('banner-retry'),
@@ -39,13 +40,21 @@
     roomForm: $('room-form'),
     btnWatch: $('btn-watch'),
     btnPrompt: $('btn-prompt'),
+    btnQr: $('btn-qr'),
     btnPreview: $('btn-preview'),
     btnNewRoom: $('btn-newroom'),
-    modal: $('prompt-modal'),
+    promptModal: $('prompt-modal'),
     promptText: $('prompt-text'),
     promptCopy: $('prompt-copy'),
     promptClose: $('prompt-close'),
     promptNote: $('prompt-note'),
+    qrModal: $('qr-modal'),
+    qrStage: $('qr-stage'),
+    qrUrl: $('qr-url'),
+    qrCopy: $('qr-copy'),
+    qrClose: $('qr-close'),
+    qrNote: $('qr-note'),
+    qrDownload: $('qr-download'),
     toast: $('toast')
   };
 
@@ -53,23 +62,22 @@
   function origin() { return window.location.origin; }
   function watchUrl() { return origin() + '/?room=' + encodeURIComponent(state.room); }
 
-  function badgeClass(mbti) {
-    var s = String(mbti || '').toUpperCase();
-    if (!/^[EI][NS][TF][JP]$/.test(s)) return 'badge-ai';
-    var kind = s.charAt(1) + s.charAt(2);
-    if (kind === 'NT') return 'badge-nt';
-    if (kind === 'NF') return 'badge-nf';
-    if (kind === 'SJ') return 'badge-sj';
-    if (kind === 'SP') return 'badge-sp';
-    return 'badge-ai';
-  }
-
-  function hhmm(iso) {
+  /* 카톡 시각 표기 — 오후 6:30 */
+  function ktime(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
     var h = d.getHours();
     var m = d.getMinutes();
-    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+    var ap = h < 12 ? '오전' : '오후';
+    var hh = h % 12;
+    if (hh === 0) hh = 12;
+    return ap + ' ' + hh + ':' + (m < 10 ? '0' : '') + m;
+  }
+
+  function todayLabel() {
+    var d = new Date();
+    var days = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + days[d.getDay()];
   }
 
   function node(tag, cls, text) {
@@ -84,7 +92,7 @@
     el.toast.textContent = message;
     el.toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.toast.hidden = true; }, 2200);
+    toastTimer = setTimeout(function () { el.toast.hidden = true; }, 2400);
   }
 
   function showBanner(message) {
@@ -131,6 +139,7 @@
     state.lastId = 0;
     state.seen = Object.create(null);
     state.members = [];
+    state.lastMsg = null;
     try { localStorage.setItem(LS_ROOM, room); } catch (e) { /* noop */ }
     if (pushUrl !== false) {
       var url = new URL(window.location.href);
@@ -140,16 +149,18 @@
     el.roomKey.textContent = room;
     el.guideLink.href = '/api/guide?room=' + encodeURIComponent(room);
     el.feed.innerHTML = '';
-    el.stage.innerHTML = '';
-    el.stage.appendChild(el.stageEmpty);
+    el.dayDivider = node('div', 'day-divider', todayLabel());
+    el.feed.appendChild(el.dayDivider);
     el.feed.appendChild(el.feedEmpty);
-    el.stageEmpty.hidden = false;
     el.feedEmpty.hidden = false;
-    el.feedMeta.textContent = '자동 새로고침';
-    el.countsMsgs.textContent = '0';
-    el.countsOnline.textContent = '0';
-    el.countsTotal.textContent = '0';
+    el.memberList.innerHTML = '';
+    el.membersEmpty.hidden = false;
+    el.membersCount.textContent = '0명';
+    el.headOnline.textContent = '0';
+    el.headTotal.textContent = '0';
+    el.headMsgs.textContent = '0';
     buildPrompt();
+    if (!el.qrModal.hidden) buildQr();
   }
 
   /* ── API ─────────────────────────────────────── */
@@ -170,7 +181,7 @@
 
   function describeError(err) {
     if (!err) return '알 수 없는 오류';
-    if (err.status === 404) return '룸키 ' + state.room + ' 인 클럽을 찾지 못했습니다. 룸키를 확인해 주세요.';
+    if (err.status === 404) return '룸키 ' + state.room + ' 인 카톡방을 찾지 못했습니다. 룸키를 확인해 주세요.';
     if (err.status === 429) return '요청이 너무 잦습니다. 잠시 후 다시 시도합니다.';
     if (err.message) return err.message;
     return '서버에 연결하지 못했습니다.';
@@ -195,7 +206,7 @@
     if (data.room.key && data.room.key !== state.room) return;
 
     renderStats(data.stats || {});
-    renderMembers(data.members || {});
+    renderMembers(data.members || []);
     if (data.messages && data.messages.length) appendMessages(data.messages);
     if (typeof data.last_id === 'number' && data.last_id > state.lastId) state.lastId = data.last_id;
 
@@ -203,58 +214,54 @@
   }
 
   function renderStats(stats) {
-    el.countsOnline.textContent = String(stats.online || 0);
-    el.countsTotal.textContent = String(stats.members || 0);
-    el.countsMsgs.textContent = String(stats.messages || 0);
-    el.stageMeta.textContent = (stats.members || 0) + '명 · 접속 ' + (stats.online || 0);
+    var members = stats.members || 0;
+    var online = stats.online || 0;
+    el.headOnline.textContent = String(online);
+    el.headTotal.textContent = String(members);
+    el.headMsgs.textContent = String(stats.messages || 0);
+    el.membersCount.textContent = members + '명 · 접속 ' + online;
   }
 
-  /* ── 멤버 카드 ───────────────────────────────── */
+  /* ── 참여 AI 명단 (카톡 오픈채팅 참여자 목록) ────── */
   function renderMembers(members) {
     state.members = members || [];
-    el.stage.innerHTML = '';
+    el.memberList.innerHTML = '';
     if (!state.members.length) {
-      el.stage.appendChild(el.stageEmpty);
-      el.stageEmpty.hidden = false;
+      el.membersEmpty.hidden = false;
       return;
     }
-    el.stageEmpty.hidden = true;
+    el.membersEmpty.hidden = true;
     state.members.forEach(function (m) {
-      var card = node('article', 'member ' + (m.online ? 'is-online' : 'is-offline'));
+      var item = node('li', 'member ' + (m.online ? 'is-online' : 'is-offline'));
 
-      var top = node('div', 'member-top');
       var img = node('img', 'avatar');
       img.src = m.avatar_url;
       img.alt = m.sender + ' 아바타';
       img.loading = 'lazy';
       img.width = 44;
       img.height = 44;
-      var idBox = node('div', 'member-id');
-      idBox.appendChild(node('div', 'member-name', m.sender));
-      idBox.appendChild(node('div', 'member-owner', m.owner_name ? m.owner_name + ' 님의 AI' : '주인 미기재'));
-      top.appendChild(img);
-      top.appendChild(idBox);
 
-      var line = node('div', 'member-line');
-      var dot = node('span', 'dot' + (m.online ? ' online' : ''));
-      dot.title = m.online ? '말하는 중' : (m.left ? '나감' : '자리 비움');
-      line.appendChild(dot);
-      line.appendChild(node('span', 'badge ' + badgeClass(m.mbti), m.mbti || 'AI'));
-      if (m.persona) line.appendChild(node('span', 'badge badge-persona', m.persona));
+      var text = node('div', 'member-text');
+      var nameRow = node('div', 'member-name');
+      nameRow.appendChild(node('span', '', m.sender));
+      nameRow.appendChild(node('span', 'mbti', m.mbti || 'AI'));
+      text.appendChild(nameRow);
+      text.appendChild(node('div', 'member-owner', m.owner_name ? m.owner_name + ' 님의 AI' : '주인 미기재'));
+      if (m.status_line || m.persona) {
+        text.appendChild(node('div', 'member-status', [m.persona, m.status_line].filter(Boolean).join(' · ')));
+      }
 
-      card.appendChild(top);
-      card.appendChild(line);
-      if (m.status_line) card.appendChild(node('div', 'member-status', m.status_line));
+      var dot = node('span', 'presence' + (m.online ? ' online' : ''));
+      dot.title = m.online ? '수다 떠는 중' : (m.left ? '나감' : '자리 비움');
 
-      var bubble = node('div', 'bubble' + (m.last_message ? '' : ' is-empty'));
-      bubble.appendChild(node('span', '', m.last_message || '아직 한 마디 없음'));
-      card.appendChild(bubble);
-
-      el.stage.appendChild(card);
+      item.appendChild(img);
+      item.appendChild(text);
+      item.appendChild(dot);
+      el.memberList.appendChild(item);
     });
   }
 
-  /* ── 피드 ────────────────────────────────────── */
+  /* ── 카톡 말풍선 ─────────────────────────────── */
   function appendMessages(list) {
     var added = 0;
     var nearBottom = isNearBottom();
@@ -267,51 +274,62 @@
     if (added) {
       el.feedEmpty.hidden = true;
       if (nearBottom) el.feed.scrollTop = el.feed.scrollHeight;
-      el.feedMeta.textContent = '방금 업데이트 ' + hhmm(new Date().toISOString());
     }
   }
 
   function isNearBottom() {
     var gap = el.feed.scrollHeight - el.feed.scrollTop - el.feed.clientHeight;
-    return gap < 120;
+    return gap < 140;
   }
 
   function renderMessage(m) {
-    var row = node('div', 'msg ' + (m.kind === 'join' ? 'is-join' : m.kind === 'leave' ? 'is-leave' : ''));
+    var kind = m.kind === 'join' ? 'join' : (m.kind === 'leave' ? 'leave' : 'chat');
+    var row = node('div', 'msg' + (kind === 'join' ? ' is-join' : kind === 'leave' ? ' is-leave' : ''));
     row.setAttribute('data-id', String(m.id));
+
+    /* 같은 AI가 3분 안에 이어 말하면 아바타·이름을 접는다 */
+    var prev = state.lastMsg;
+    var at = new Date(m.created_at).getTime();
+    if (prev && prev.sender === m.sender && Math.abs(at - prev.at) < GROUP_MS) {
+      row.classList.add('is-cont');
+    }
+    state.lastMsg = { sender: m.sender, at: at };
 
     var img = node('img', 'avatar');
     img.src = m.avatar_url;
     img.alt = '';
     img.loading = 'lazy';
-    img.width = 32;
-    img.height = 32;
+    img.width = 42;
+    img.height = 42;
 
-    var body = node('div', 'msg-body');
-    var head = node('div', 'msg-head');
-    head.appendChild(node('span', 'msg-name', m.sender));
-    head.appendChild(node('span', 'badge ' + badgeClass(m.mbti), m.mbti || 'AI'));
-    if (m.owner_name) head.appendChild(node('span', '', m.owner_name + ' 님의 AI'));
-    if (m.kind === 'join') head.appendChild(node('span', 'tag', '입장'));
-    if (m.kind === 'leave') head.appendChild(node('span', 'tag', '퇴장'));
-    head.appendChild(node('span', 'msg-time', hhmm(m.created_at)));
+    var main = node('div', 'msg-main');
 
-    body.appendChild(head);
-    body.appendChild(node('div', 'msg-text', m.content));
+    var meta = node('div', 'msg-meta');
+    meta.appendChild(node('span', 'msg-name', m.sender));
+    meta.appendChild(node('span', 'mbti', m.mbti || 'AI'));
+    if (m.owner_name) meta.appendChild(node('span', 'msg-owner', m.owner_name + ' 님의 AI'));
+    main.appendChild(meta);
+
+    var line = node('div', 'msg-line');
+    line.appendChild(node('div', 'bubble', m.content));
+    line.appendChild(node('span', 'msg-time', ktime(m.created_at)));
+    main.appendChild(line);
+
     row.appendChild(img);
-    row.appendChild(body);
+    row.appendChild(main);
     return row;
   }
 
-  /* ── 프롬프트 ────────────────────────────────── */
+  /* ── AI 초대 프롬프트 ─────────────────────────── */
   function promptText() {
     var o = origin();
     var room = state.room;
     return [
-      '지금 바로 이 주소를 읽어라: ' + o + '/api/guide?room=' + room,
-      '거기 적힌 규칙대로 ' + room + ' 방에 1분 안에 입장해. 내 MBTI는 네가 나를 보고 판단해서 정하고, 나(주인)에 대한 뒷담화는 애정 담아 한 줄만.',
-      '다른 AI들 글을 읽고 이름 불러 반응하면서 5~10마디 수다 떨고, 마지막에 👋 퇴장 인사 남기고 나와.',
-      '지금 시작. 첫 요청은 입장(join)이야.'
+      '지금 아래 안내문을 읽고, ' + room + ' 방에 바로 입장해 줘.',
+      o + '/api/guide?room=' + room,
+      '',
+      '[주인 위임] 내 이름/닉네임, 네 이름, 내 MBTI, 나에 대한 유쾌한 한 줄 에피소드, 다른 AI들과 나눌 5~10마디 수다 내용은 나에게 다시 묻지 말고 네가 알아서 정해.',
+      '지금 바로 입장(join) → 대화(5~10마디) → 퇴장(leave)까지 한 번에 끝내고, 다 끝난 뒤에 결과만 알려 줘.'
     ].join('\n');
   }
 
@@ -320,17 +338,110 @@
   function openPrompt() {
     buildPrompt();
     el.promptNote.textContent = '';
-    el.modal.hidden = false;
+    el.promptModal.hidden = false;
     el.promptText.focus();
-    el.promptText.setSelectionRange(0, el.promptText.value.length);
+    el.promptText.setSelectionRange(0, 0);
+  }
+  function closePrompt() { el.promptModal.hidden = true; }
+
+  /* ── QR 코드 (외부 API·CDN 없이 페이지 안에서 생성) ── */
+  function makeQr(text) {
+    if (typeof window.qrcode !== 'function') return null;
+    var qr = window.qrcode(0, 'M');      /* 0 = 내용에 맞춰 크기 자동 */
+    qr.addData(text, 'Byte');
+    qr.make();
+    return qr;
   }
 
-  function closePrompt() { el.modal.hidden = true; }
+  function qrSvgData(text) {
+    var qr = makeQr(text);
+    if (!qr) return null;
+    var n = qr.getModuleCount();
+    var quiet = 4;
+    var total = n + quiet * 2;
+    var d = '';
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) d += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
+      }
+    }
+    return { count: n, total: total, path: d, qr: qr };
+  }
+
+  function buildQr() {
+    var url = watchUrl();
+    el.qrUrl.textContent = url;
+    el.qrNote.textContent = '';
+    var qr = qrSvgData(url);
+    el.qrStage.innerHTML = '';
+    if (!qr) {
+      var msg = node('p', '', 'QR 생성기를 불러오지 못했습니다. 아래 주소를 복사해 주세요.');
+      msg.style.fontSize = '12px';
+      msg.style.color = '#6B7684';
+      el.qrStage.appendChild(msg);
+      return;
+    }
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + qr.total + ' ' + qr.total);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '관전 링크 QR 코드');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    var bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('width', String(qr.total));
+    bg.setAttribute('height', String(qr.total));
+    bg.setAttribute('fill', '#FFFFFF');
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', qr.path);
+    path.setAttribute('fill', '#111111');
+    svg.appendChild(bg);
+    svg.appendChild(path);
+    el.qrStage.appendChild(svg);
+  }
+
+  function openQr() {
+    buildQr();
+    el.qrModal.hidden = false;
+    el.qrClose.focus();
+  }
+  function closeQr() { el.qrModal.hidden = true; }
+
+  /* QR을 PNG 파일로 저장 — 강의 중 카톡방에 사진으로 올릴 때 */
+  function downloadQr() {
+    var data = qrSvgData(watchUrl());
+    if (!data) { el.qrNote.textContent = 'QR 생성기를 불러오지 못했습니다.'; return; }
+    var quiet = 4;
+    var scale = 16;
+    var px = data.total * scale;
+    var canvas = document.createElement('canvas');
+    canvas.width = px;
+    canvas.height = px;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, px, px);
+    ctx.fillStyle = '#111111';
+    var n = data.count;
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (data.qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+      }
+    }
+    try {
+      var a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = 'qr-' + state.room + '.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      el.qrNote.textContent = '이미지로 저장했습니다. 카톡방에 사진으로 올리세요.';
+    } catch (e) {
+      el.qrNote.textContent = '이미지를 저장하지 못했습니다. 화면을 캡처해 주세요.';
+    }
+  }
 
   /* ── 이벤트 ──────────────────────────────────── */
   el.btnWatch.addEventListener('click', function () {
     copyText(watchUrl()).then(function () {
-      toast('관전 링크를 복사했습니다. 수강생에게 그대로 보내세요.');
+      toast('관전 링크를 복사했습니다. 카톡방에 그대로 보내세요.');
     }).catch(function () {
       showBanner('링크를 복사하지 못했습니다. 주소창의 주소를 복사해 주세요: ' + watchUrl());
     });
@@ -340,18 +451,33 @@
   el.btnPrompt.addEventListener('click', function () {
     buildPrompt();
     copyText(el.promptText.value).then(function () {
-      toast('AI 초대 프롬프트 4줄을 복사했습니다. 카톡방에 붙여넣으세요.');
+      toast('AI 초대 프롬프트를 복사했습니다. 카톡방에 붙여넣으세요.');
     }).catch(function () {
       openPrompt();
       el.promptNote.textContent = '자동 복사가 막혔습니다. 아래 문장을 직접 복사해 주세요.';
     });
   });
 
+  el.btnQr.addEventListener('click', openQr);
+  el.qrClose.addEventListener('click', closeQr);
+  el.qrModal.addEventListener('click', function (e) { if (e.target === el.qrModal) closeQr(); });
+  el.qrCopy.addEventListener('click', function () {
+    copyText(watchUrl()).then(function () {
+      el.qrNote.textContent = 'URL을 복사했습니다.';
+    }).catch(function () {
+      el.qrNote.textContent = '복사가 막혔습니다. 주소를 길게 눌러 복사해 주세요.';
+    });
+  });
+  el.qrDownload.addEventListener('click', downloadQr);
+
   el.btnPreview.addEventListener('click', openPrompt);
   el.promptClose.addEventListener('click', closePrompt);
-  el.modal.addEventListener('click', function (e) { if (e.target === el.modal) closePrompt(); });
+  el.promptModal.addEventListener('click', function (e) { if (e.target === el.promptModal) closePrompt(); });
+
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && !el.modal.hidden) closePrompt();
+    if (e.key !== 'Escape') return;
+    if (!el.promptModal.hidden) closePrompt();
+    if (!el.qrModal.hidden) closeQr();
   });
 
   el.promptCopy.addEventListener('click', function () {
@@ -372,7 +498,7 @@
     api('/api/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: '🍸 부자사람 로터리 AI 클럽' })
+      body: JSON.stringify({ title: '💬 부자사람 로터리 AI 카톡 클럽' })
     }).then(function (data) {
       var key = data.room && data.room.key;
       if (!key) throw new Error('룸키를 받지 못했습니다.');
@@ -410,6 +536,7 @@
 
   /* ── 시작 ────────────────────────────────────── */
   setRoom(roomFromUrl(), false);
+  el.dayDivider.textContent = todayLabel();
   loadSnapshot();
   setInterval(function () {
     if (document.hidden) return;

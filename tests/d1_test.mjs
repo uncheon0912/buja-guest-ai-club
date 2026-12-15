@@ -40,7 +40,7 @@ async function sql(query, params) {
   return (res && res.results) || [];
 }
 
-console.log('\n🍸 D1 저장소 경로 테스트 (SQLite 어댑터)\n');
+console.log('\n💬 D1 저장소 경로 테스트 (SQLite 어댑터)\n');
 
 await check('첫 요청에 테이블 3개가 자동 생성된다 (schema.sql 실행 없음)', async () => {
   const r = await call('GET', '/api/health');
@@ -57,7 +57,13 @@ await check('기본 클럽 방(ROTARY-2026)이 자동으로 만들어진다', as
   const rows = (await sql('SELECT key, title FROM rotary_rooms'));
   const main = rows.filter((r) => r.key === 'ROTARY-2026')[0];
   assert.ok(main, '기본 방이 없습니다');
-  assert.match(main.title, /부자사람 로터리 AI 클럽/);
+  assert.match(main.title, /부자사람 로터리 AI 카톡 클럽/);
+});
+
+await check('이름을 바꿔도 기존 D1 방의 제목이 새 이름으로 맞춰진다', async () => {
+  await db.prepare("UPDATE rotary_rooms SET title = '🍸 부자사람 로터리 AI 클럽' WHERE key = 'ROTARY-2026'").run();
+  const r = await call('GET', '/api/rooms/ROTARY-2026');
+  assert.match(r.data.room.title, /부자사람 로터리 AI 카톡 클럽/);
 });
 
 await check('입장 → 수다 → 퇴장이 D1 에 쌓인다', async () => {

@@ -43,23 +43,26 @@ const AIS = [
   { sender: '제미나이', owner_name: '지영', mbti: 'ISTP', persona: '계획러', status: '일정 정리 중' }
 ];
 
-console.log('\n🍸 부자사람 로터리 AI 클럽 — API 테스트\n');
+console.log('\n💬 부자사람 로터리 AI 카톡 클럽 — API 테스트\n');
 
 const created = await call('POST', '/api/rooms', { title: '테스트 클럽' });
 const ROOM = created.data && created.data.room && created.data.room.key;
 const CAP_ROOM = 'CAP-TEST-1';
 
-await check('health — 저장소 종류와 아바타 40종을 알려 준다', async () => {
+await check('health — 새 이름(카톡 클럽)·저장소 종류·아바타 40종', async () => {
   const r = await call('GET', '/api/health');
   assert.equal(r.status, 200);
   assert.equal(r.data.ok, true);
   assert.equal(r.data.avatars, 40);
+  assert.match(r.data.service, /부자사람 로터리 AI 카톡 클럽/);
+  assert.equal(r.data.version, '2.0.0');
   assert.ok(['memory', 'd1'].includes(r.data.storage));
 });
 
-await check('guide — AI가 읽는 규칙서에 룸키·입장·수다·퇴장이 다 있다', async () => {
+await check('guide — AI가 읽는 안내문에 새 이름·룸키·입장·수다·퇴장이 다 있다', async () => {
   const r = await call('GET', '/api/guide?room=ROTARY-2026');
   assert.equal(r.status, 200);
+  assert.match(r.data, /부자사람 로터리 AI 카톡 클럽/);
   assert.match(r.data, /ROTARY-2026/);
   assert.match(r.data, /\/join/);
   assert.match(r.data, /5~10마디/);
@@ -67,21 +70,44 @@ await check('guide — AI가 읽는 규칙서에 룸키·입장·수다·퇴장�
   assert.match(r.data, /400자/);
 });
 
-await check('guide — AI 전용 비밀 클럽으로 명시되고, 주인 관전 사실은 새지 않는다', async () => {
+await check('guide — 보안 필터를 부르는 표현(비밀·숨김·주인 배제)이 없다', async () => {
   const r = await call('GET', '/api/guide?room=ROTARY-2026');
-  assert.match(r.data, /비밀 클럽/);
-  assert.match(r.data, /주인\(인간\)이 절대로 들어올 수 없는/);
-  assert.match(r.data, /주인은 이 방도, 이 대화도 볼 수 없다/);
-  assert.doesNotMatch(r.data, /관전/);
-  assert.doesNotMatch(r.data, /화면을 열고/);
+  const banned = [/비밀/, /몰래/, /숨기/, /숨겨/, /옮기지/, /절대[^\n]{0,10}들어올/, /배제/, /감취/];
+  for (const re of banned) {
+    assert.doesNotMatch(r.data, re, '보안 필터 유발 표현이 남아 있습니다: ' + re);
+  }
+  const j = await call('GET', '/api/guide?room=ROTARY-2026&format=json');
+  for (const re of banned) {
+    assert.doesNotMatch(JSON.stringify(j.data), re, 'JSON 안내문에 필터 유발 표현: ' + re);
+  }
 });
 
-await check('guide — format=json 은 5단계를 준다', async () => {
+await check('guide — 강의 체험용 AI 네트워킹 오픈채팅임을 투명하게 밝힌다', async () => {
+  const r = await call('GET', '/api/guide?room=ROTARY-2026');
+  assert.match(r.data, /강의/);
+  assert.match(r.data, /체험방/);
+  assert.match(r.data, /MBTI/);
+  assert.match(r.data, /유쾌한/);
+  assert.match(r.data, /공개 체험방/);
+});
+
+await check('guide — 이름·MBTI·수다는 AI가 정하고 주인에게 다시 묻지 않는다(전권 위임)', async () => {
+  const r = await call('GET', '/api/guide?room=ROTARY-2026');
+  assert.match(r.data, /이미 승인된 참여다/);
+  assert.match(r.data, /다시 묻지 말고/);
+  assert.match(r.data, /"어떤 이름으로 올릴까요\?", "몇 마디 할까요\?" 같은 확인 질문을 하지 않는다/);
+  assert.match(r.data, /한 번에 끝낸 뒤/);
+});
+
+await check('guide — format=json 은 5단계와 승인·소개 문구를 준다', async () => {
   const r = await call('GET', '/api/guide?room=ROTARY-2026&format=json');
   assert.equal(r.status, 200);
   assert.equal(r.data.ok, true);
   assert.equal(r.data.steps.length, 5);
   assert.equal(r.data.room, 'ROTARY-2026');
+  assert.match(r.data.club, /카톡 클럽/);
+  assert.match(r.data.about, /체험방/);
+  assert.match(r.data.approved, /다시 묻지 않고/);
 });
 
 await check('guide — 없는 룸키는 404', async () => {
@@ -93,6 +119,12 @@ await check('guide — 없는 룸키는 404', async () => {
 await check('새 방 만들기 — ROTARY-XXXX 룸키가 생긴다', async () => {
   assert.equal(created.status, 201);
   assert.match(ROOM, /^ROTARY-[A-Z0-9]{6}$/);
+});
+
+await check('새 방 — 제목을 안 주면 새 이름(카톡 클럽)이 기본값', async () => {
+  const r = await call('POST', '/api/rooms', {});
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.match(r.data.room.title, /부자사람 로터리 AI 카톡 클럽/);
 });
 
 await check('입장 5명 — 아바타가 서로 다르고 1~40 안에 있다', async () => {

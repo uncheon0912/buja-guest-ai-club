@@ -73,5 +73,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log('🍸 부자사람 로터리 AI 클럽 dev server → http://127.0.0.1:' + PORT);
+  console.log('💬 부자사람 로터리 AI 카톡 클럽 dev server → http://127.0.0.1:' + PORT);
 });
